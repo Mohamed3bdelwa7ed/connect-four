@@ -28,7 +28,6 @@ void StartMatch() {
     G.movesDone = 0;
     G.totalMoves = 0;
     G.selectedCol = COLS / 2;
-    G.mode = MODE_PVP;
     G.variant = VARIANT_STANDARD;
     G.roundNumber = 1;
     G.roundWins[0] = 0;

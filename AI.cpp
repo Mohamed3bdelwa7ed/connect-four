@@ -132,7 +132,7 @@ static bool HasWinAt(const Board b, int row, int col) {
 
 static bool BoardFull(const Board b) {
     for (int c = 0; c < COLS; c++)
-        if (b[0][c] == 0) return false;
+        if (b[ROWS - 1][c] == 0) return false;
     return true;
 }
 
@@ -291,8 +291,8 @@ static int RulesMove(Board b, int me) {
     int opp = (me == 1) ? 2 : 1;
     int block = FindImmediateWin(b, opp);
     if (block >= 0) return block;                  
-    for (int i = 0; i < COLS; i++)                 
-        if (b[0][ORDER[i]] == 0) return ORDER[i];
+    for (int i = 0; i < COLS; i++)
+        if (b[ROWS - 1][ORDER[i]] == 0) return ORDER[i];
     return -1;
 }
 
@@ -316,7 +316,7 @@ void AIInit(int level) {
 static int RandomColumn(const Board b) {
     int options[COLS], n = 0;
     for (int c = 0; c < COLS; c++)
-        if (b[0][c] == 0) options[n++] = c;
+        if (b[ROWS - 1][c] == 0) options[n++] = c;
     return n ? options[rand() % n] : -1;
 }
 
@@ -344,7 +344,6 @@ void AIRequestMove() {
         gAIResult.col = col;
         gAIResult.done = 1;
         gAIStats.active = 0;
-        gAIPending = 0;
         return;
     }
 
@@ -354,7 +353,6 @@ void AIRequestMove() {
         gAIResult.col = col;
         gAIResult.done = 1;
         gAIStats.active = 0;
-        gAIPending = 0;
         return;
     }
 

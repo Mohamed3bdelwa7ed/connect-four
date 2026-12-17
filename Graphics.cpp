@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cstdarg>
 #include <cmath>
+#include <chrono>
 
 int winWidth = W, winHeight = H;
 int use3D = 0;
@@ -23,10 +24,59 @@ int animating = 0;
 int animRow = -1, animCol = -1, animPlayer = 0;
 float animY = 0.0f, animVel = 0.0f;
 int bounceCount = 0;
+static int animApplied = 0;
 
 int popAnimating = 0;
 int popCol = -1;
 float popShift = 0.0f;
+
+int gameStarted = 0;
+int setupMode = MODE_PVP;
+int setupVariant = VARIANT_STANDARD;
+
+const float PANEL_X = 830.0f;
+
+const float START_BTN_L = 380.0f, START_BTN_B = 240.0f;
+const float START_BTN_R = 620.0f, START_BTN_T = 300.0f;
+
+enum SetupItem { SETUP_NONE = -1, SETUP_PVP = 0, SETUP_PVC = 1,
+                 SETUP_AI1 = 2, SETUP_AI2 = 3, SETUP_AI3 = 4,
+                 SETUP_STD = 5, SETUP_POP = 6, SETUP_START = 7 };
+
+static int setupHover = SETUP_NONE;
+
+static int SetupHitAt(float x, float y) {
+    if (x >= START_BTN_L && x <= START_BTN_R &&
+        y >= START_BTN_B && y <= START_BTN_T)
+        return SETUP_START;
+    if (x < 340 || x > 660) return SETUP_NONE;
+
+    const bool pvp = (setupMode == MODE_PVP);
+    const float varY = pvp ? 540.0f : 380.0f;
+
+    if (y >= 605 && y <= 629) return SETUP_PVP;
+    if (y >= 573 && y <= 597) return SETUP_PVC;
+    if (!pvp) {
+        if (y >= 505 && y <= 529) return SETUP_AI1;
+        if (y >= 473 && y <= 497) return SETUP_AI2;
+        if (y >= 441 && y <= 465) return SETUP_AI3;
+    }
+    if (y >= varY - 7 && y <= varY + 17) return SETUP_STD;
+    if (y >= varY - 39 && y <= varY - 15) return SETUP_POP;
+    return SETUP_NONE;
+}
+
+static int SetupHitTest(int mx, int my) {
+    float x, y;
+    if (use3D) {
+        x = winWidth > 0 ? (float)mx * W / winWidth : (float)mx;
+        y = winHeight > 0 ? (float)(winHeight - my) * H / winHeight
+                          : (float)(H - my);
+    } else {
+        WindowToWorld(mx, my, x, y);
+    }
+    return SetupHitAt(x, y);
+}
 
 float viewScale = 1.0f, viewOffX = 0.0f, viewOffY = 0.0f;
 
@@ -156,7 +206,7 @@ void DrawBoard2D() {
     } else if (G.state == STATE_PLAYING && !replayActive && !paused &&
                !popAnimating &&
                G.selectedCol >= 0 && G.selectedCol < COLS &&
-               G.board[0][G.selectedCol] == 0) {
+               G.board[ROWS - 1][G.selectedCol] == 0) {
 
         float x = LEFT + G.selectedCol * CELL + CELL / 2;
         if (G.player == 1) glColor3f(0.93f, 0.16f, 0.19f);
@@ -186,64 +236,165 @@ void DrawTurn() {
     CenterText(500, 727, buf, GLUT_BITMAP_HELVETICA_18);
 }
 
-void DrawInfoPanel() {
+static void FormatNodes(long long nodes, char* out, int size) {
+    if (nodes >= 1000000)
+        snprintf(out, size, "%.1fM", (double)nodes / 1000000.0);
+    else if (nodes >= 1000)
+        snprintf(out, size, "%.1fK", (double)nodes / 1000.0);
+    else
+        snprintf(out, size, "%lld", nodes);
+}
 
-    const float px = 830;
-    float py = 660;
+static void DrawRadio(float cx, float cy, int on, int enabled) {
+    if (enabled) glColor3f(0.58f, 0.76f, 0.96f);
+    else glColor3f(0.25f, 0.29f, 0.35f);
+    CircleOutline(cx, cy, 5.0f);
+    if (on) {
+        if (enabled) glColor3f(0.60f, 0.88f, 1.0f);
+        else glColor3f(0.30f, 0.34f, 0.40f);
+        Circle(cx, cy, 2.5f);
+    }
+}
+
+static void SetupOption(float y, const char* label, int selected, int hovered) {
+    if (hovered) {
+        glColor3f(0.11f, 0.17f, 0.27f);
+        Rect(340, y - 7, 660, y + 17);
+    }
+    if (selected) {
+        glColor3f(0.09f, 0.16f, 0.30f);
+        Rect(340, y - 7, 660, y + 17);
+        glColor3f(0.25f, 0.45f, 0.75f);
+        glLineWidth(2);
+        glBegin(GL_LINE_LOOP);
+        glVertex2f(340, y - 7); glVertex2f(660, y - 7);
+        glVertex2f(660, y + 17); glVertex2f(340, y + 17);
+        glEnd();
+        glLineWidth(1);
+    }
+    DrawRadio(358, y + 5, selected, 1);
+    if (selected) glColor3f(0.96f, 0.98f, 1.0f);
+    else glColor3f(0.80f, 0.86f, 0.96f);
+    Text(376, y, label, GLUT_BITMAP_HELVETICA_12);
+}
+
+void DrawSetupScreen() {
+    const bool pvp = (setupMode == MODE_PVP);
+    const float varY = pvp ? 540.0f : 380.0f;
+
+    glColor3f(0.92f, 0.95f, 1.0f);
+    CenterText(500, 690, "GAME SETUP", GLUT_BITMAP_TIMES_ROMAN_24);
+
+    glColor3f(0.42f, 0.60f, 0.86f);
+    Text(340, 640, "GAME MODE", GLUT_BITMAP_HELVETICA_12);
+    SetupOption(612, "Player vs Player", pvp, setupHover == SETUP_PVP);
+    SetupOption(580, "Player vs Computer", !pvp, setupHover == SETUP_PVC);
+
+    if (!pvp) {
+        glColor3f(0.42f, 0.60f, 0.86f);
+        Text(340, 540, "AI DIFFICULTY", GLUT_BITMAP_HELVETICA_12);
+        SetupOption(512, "Level 1: Random",
+                    gAIStats.level == AI_RANDOM, setupHover == SETUP_AI1);
+        SetupOption(480, "Level 2: Win / Block",
+                    gAIStats.level == AI_RULES, setupHover == SETUP_AI2);
+        SetupOption(448, "Level 3: Deep Search",
+                    gAIStats.level == AI_DEEP, setupHover == SETUP_AI3);
+    }
+
+    glColor3f(0.42f, 0.60f, 0.86f);
+    Text(340, varY + 28, "GAME VARIANT", GLUT_BITMAP_HELVETICA_12);
+    SetupOption(varY, "Standard",
+                setupVariant == VARIANT_STANDARD, setupHover == SETUP_STD);
+    SetupOption(varY - 32, "Pop Out",
+                setupVariant == VARIANT_POP_OUT, setupHover == SETUP_POP);
+
+    Button(START_BTN_L, START_BTN_B, START_BTN_R, START_BTN_T, "START GAME");
+}
+
+static void StartGameFromSetup() {
+    StartMatch();
+    G.mode = setupMode;
+    G.variant = setupVariant;
+    AIInit(gAIStats.level ? gAIStats.level : AI_DEEP);
+    gAIHasMove = 0;
+    gameStarted = 1;
+    SetStatusSafe(G.mode == MODE_PVC
+                  ? "Player vs Computer - good luck!"
+                  : "Player vs Player - good luck!");
+}
+
+static void ApplySetupSelection(int item) {
+    switch (item) {
+    case SETUP_PVP: setupMode = MODE_PVP; break;
+    case SETUP_PVC: setupMode = MODE_PVC; break;
+    case SETUP_AI1: AIInit(AI_RANDOM); break;
+    case SETUP_AI2: AIInit(AI_RULES); break;
+    case SETUP_AI3: AIInit(AI_DEEP); break;
+    case SETUP_STD: setupVariant = VARIANT_STANDARD; break;
+    case SETUP_POP: setupVariant = VARIANT_POP_OUT; break;
+    case SETUP_START: StartGameFromSetup(); break;
+    }
+}
+
+static void DrawInfoPanel() {
+    float py = 700;
     char buf[96];
 
     glColor3f(0.58f, 0.66f, 0.78f);
-    snprintf(buf, sizeof(buf), "Mode: %s", G.mode == MODE_PVP ? "2 Players" : "vs Computer");
-    Text(px, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 18;
-    snprintf(buf, sizeof(buf), "Variant: %s", G.variant == VARIANT_STANDARD ? "Standard" : "Pop Out");
-    Text(px, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 18;
+    snprintf(buf, sizeof(buf), "Mode: %s",
+             G.mode == MODE_PVP ? "PvP" : "CPU");
+    Text(PANEL_X, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 20;
+
     if (G.mode == MODE_PVC) {
-        const char* lvl = (gAIStats.level == AI_RANDOM) ? "Random"
-                        : (gAIStats.level == AI_RULES) ? "Win/Block" : "Deep Search";
-        snprintf(buf, sizeof(buf), "AI Level: %d - %s", gAIStats.level, lvl);
-    } else {
-        snprintf(buf, sizeof(buf), "AI Level: (press 1/2/3)");
+        const char* lvl = (gAIStats.level == AI_RANDOM) ? "Easy"
+                        : (gAIStats.level == AI_RULES) ? "Medium" : "Hard";
+        snprintf(buf, sizeof(buf), "AI: %s", lvl);
+        Text(PANEL_X, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 20;
     }
-    Text(px, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 22;
 
     if (G.state == STATE_PLAYING && !replayActive && !paused) {
         int secs = (G.timeLeftMs + 999) / 1000;
-        if (G.timeLeftMs <= 5000) glColor3f(1.0f, 0.4f, 0.4f);
-        snprintf(buf, sizeof(buf), "Time: %02ds", secs);
-        Text(px, py, buf, GLUT_BITMAP_HELVETICA_18);
-        glColor3f(0.58f, 0.66f, 0.78f);
+        if (G.timeLeftMs <= 5000) glColor3f(1.0f, 0.40f, 0.40f);
+        else glColor3f(0.92f, 0.95f, 1.0f);
+        snprintf(buf, sizeof(buf), "Time: %ds", secs);
+        Text(PANEL_X, py, buf, GLUT_BITMAP_HELVETICA_12);
     } else {
-        Text(px, py, paused ? "PAUSED" : "Time: --", GLUT_BITMAP_HELVETICA_18);
+        glColor3f(0.58f, 0.66f, 0.78f);
+        Text(PANEL_X, py, paused ? "Paused" : "Time: -",
+             GLUT_BITMAP_HELVETICA_12);
     }
-    py -= 28;
+    py -= 20;
 
-    glColor3f(0.92f, 0.95f, 1.0f);
-    snprintf(buf, sizeof(buf), "Match: %d - %d  (best of 3)", G.roundWins[0], G.roundWins[1]);
-    Text(px, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 16;
-    snprintf(buf, sizeof(buf), "Round %d of 3   Draws: %d", G.roundNumber, G.roundDraws);
-    Text(px, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 16;
-    Text(px, py, "Best score needed: 2", GLUT_BITMAP_HELVETICA_12); py -= 26;
+    glColor3f(0.58f, 0.66f, 0.78f);
+    snprintf(buf, sizeof(buf), "Match: %d-%d", G.roundWins[0], G.roundWins[1]);
+    Text(PANEL_X, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 20;
+    snprintf(buf, sizeof(buf), "Round: %d/3", G.roundNumber);
+    Text(PANEL_X, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 24;
 
     if (G.mode == MODE_PVC && gAIStats.level == AI_DEEP) {
-        glColor3f(0.45f, 0.85f, 0.55f);
-        snprintf(buf, sizeof(buf), "AI depth: %d", gAIStats.depthReached);
-        Text(px, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 16;
-        snprintf(buf, sizeof(buf), "AI nodes: %lld", gAIStats.nodes);
-        Text(px, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 16;
-        snprintf(buf, sizeof(buf), "AI eval: %d", gAIStats.score);
-        Text(px, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 20;
+        char nodes[24];
+        FormatNodes(gAIStats.nodes, nodes, sizeof(nodes));
 
-        float frac = 0.5f;
+        glColor3f(0.45f, 0.85f, 0.55f);
+        snprintf(buf, sizeof(buf), "Depth: %d", gAIStats.depthReached);
+        Text(PANEL_X, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 16;
+        snprintf(buf, sizeof(buf), "Nodes: %s", nodes);
+        Text(PANEL_X, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 16;
+        snprintf(buf, sizeof(buf), "Eval: %+d", gAIStats.score);
+        Text(PANEL_X, py, buf, GLUT_BITMAP_HELVETICA_12); py -= 20;
+
         float s = (float)gAIStats.score / 500.0f;
         if (s > 1.0f) s = 1.0f;
         if (s < -1.0f) s = -1.0f;
-        frac = 0.5f + s * 0.5f;
-        glColor3f(0.75f, 0.25f, 0.25f); Rect(px, py, px + 130, py + 10);
-        glColor3f(0.25f, 0.85f, 0.4f); Rect(px, py, px + 130 * frac, py + 10);
+        float frac = 0.5f + s * 0.5f;
+        glColor3f(0.75f, 0.25f, 0.25f);
+        Rect(PANEL_X, py, PANEL_X + 130, py + 9);
+        glColor3f(0.25f, 0.85f, 0.4f);
+        Rect(PANEL_X, py, PANEL_X + 130 * frac, py + 9);
         glColor3f(0.6f, 0.6f, 0.65f);
         glBegin(GL_LINE_LOOP);
-        glVertex2f(px, py); glVertex2f(px + 130, py);
-        glVertex2f(px + 130, py + 10); glVertex2f(px, py + 10);
+        glVertex2f(PANEL_X, py); glVertex2f(PANEL_X + 130, py);
+        glVertex2f(PANEL_X + 130, py + 9); glVertex2f(PANEL_X, py + 9);
         glEnd();
     }
 }
@@ -253,9 +404,9 @@ void DrawHelp() {
     glColor3f(0.42f, 0.48f, 0.58f);
     const char* lines[] = {
         "Arrows: select   Space/Down: drop   Mouse: hover+click",
-        "M: mode   1/2/3: AI level   H: hint   V: variant   O: pop out",
+        "H: hint   V: variant   O: pop out   P: pause   R: restart",
         "U: undo   Y: redo   J: replay   [ ]: step   S/L: save/load",
-        "P: pause   R: restart   G: 2D/3D   A/D: camera   ESC: exit"
+        "G: 2D/3D   A/D: camera   ESC: exit"
     };
     float y = 62;
     for (int i = 0; i < 4; i++) { Text(14, y, lines[i], GLUT_BITMAP_HELVETICA_12); y -= 14; }
@@ -285,8 +436,11 @@ void DrawFinished() {
                       : (G.matchWinner == 2) ? "YELLOW PLAYER WINS THE MATCH!"
                       : "THE MATCH IS A DRAW!";
         CenterText(500, 460, w, GLUT_BITMAP_HELVETICA_18);
+        glColor3f(0.58f, 0.66f, 0.78f);
+        CenterText(500, 432, "Best score needed to win the match: 2 rounds",
+                   GLUT_BITMAP_HELVETICA_12);
         glColor3f(0.88f, 0.91f, 0.97f);
-        CenterText(500, 425, "Press SPACE or R for a new match.", GLUT_BITMAP_HELVETICA_12);
+        CenterText(500, 410, "Press SPACE or R for a new match.", GLUT_BITMAP_HELVETICA_12);
         return;
     }
 
@@ -391,7 +545,9 @@ void DrawBoard3D() {
     }
 
     if (G.state == STATE_PLAYING && !replayActive && !paused && !animating &&
-        G.board[0][G.selectedCol] == 0) {
+        !popAnimating &&
+        G.selectedCol >= 0 && G.selectedCol < COLS &&
+        G.board[ROWS - 1][G.selectedCol] == 0) {
         float x = X0 + G.selectedCol * SPACING;
         float y = Y0 + (ROWS - 1) * SPACING + 1.0f;
         glPushMatrix();
@@ -412,11 +568,16 @@ void Draw3DOverlay() {
 
     glColor3f(0.92f, 0.95f, 1.0f);
     CenterText(500, 770, "CONNECT FOUR  (3D)", GLUT_BITMAP_TIMES_ROMAN_24);
-    DrawTurn();
-    DrawInfoPanel();
-    DrawHelp();
+    if (gameStarted) {
+        DrawTurn();
+        DrawInfoPanel();
+        DrawHelp();
+    } else {
+        DrawSetupScreen();
+    }
     DrawStatus();
-    if (G.state == STATE_FINISHED && !G.matchOver && !replayActive) DrawFinished();
+    if (gameStarted && G.state == STATE_FINISHED && !G.matchOver && !replayActive)
+        DrawFinished();
 
     glEnable(GL_DEPTH_TEST);
     glMatrixMode(GL_PROJECTION); glPopMatrix();
@@ -435,12 +596,16 @@ void Display() {
 
         glColor3f(0.92f, 0.95f, 1.0f);
         CenterText(500, 770, "CONNECT FOUR", GLUT_BITMAP_TIMES_ROMAN_24);
-        DrawTurn();
-        DrawBoard2D();
-        DrawInfoPanel();
-        DrawHelp();
+        if (gameStarted) {
+            DrawTurn();
+            DrawBoard2D();
+            DrawInfoPanel();
+            DrawHelp();
+            if (G.state == STATE_FINISHED && !replayActive) DrawFinished();
+        } else {
+            DrawSetupScreen();
+        }
         DrawStatus();
-        if (G.state == STATE_FINISHED && !replayActive) DrawFinished();
     } else {
         glEnable(GL_DEPTH_TEST);
         DrawBoard3D();
@@ -450,13 +615,17 @@ void Display() {
 }
 
 void StartDropAnim(int col) {
+    if (animating || popAnimating) return;
+    if (!CanDrop(col)) return;
+
     animRow = LandingRow(col);
     if (animRow < 0) return;
     animCol = col;
     animPlayer = G.player;
     animY = TOP + 25;
-    animVel = 0.0f;   
+    animVel = 0.0f;
     bounceCount = 0;
+    animApplied = 0;
     animating = 1;
 }
 
@@ -499,24 +668,53 @@ void RememberWinLine(int row, int col, int who) {
 void Timer(int value) {
     const int STEP_MS = 16;
 
-    if (!paused) {
+    if (!paused && gameStarted) {
 
         if (animating) {
             float targetY = BOTTOM + animRow * CELL + CELL / 2;
-            animVel += 1.2f; 
-            animY -= animVel;
-            if (animY <= targetY) {
-                if (bounceCount < 1 && animVel > 6.0f) {
+
+            // Wall-clock delta. glutGet(GLUT_ELAPSED_TIME) only advances
+            // while GLUT processes events, so a manually driven tick can
+            // report the same value twice; std::chrono keeps the fall
+            // smooth and correct in every case.
+            static auto lastClock = std::chrono::steady_clock::now();
+            auto nowClock = std::chrono::steady_clock::now();
+            float dt = std::chrono::duration<float>(nowClock - lastClock).count();
+            lastClock = nowClock;
+            if (dt < 0.0005f) dt = 0.0005f;
+            if (dt > 0.05f) dt = 0.05f;
+
+            const float GRAVITY = 4687.5f;
+            animVel += GRAVITY * dt;
+            float nextY = animY - animVel * dt;
+
+            if (nextY <= targetY) {
+                if (bounceCount < 1 && animVel > 375.0f) {
+                    // One small bounce, capped so the disc can never
+                    // fly back above the hover line and re-trigger the
+                    // fall on the next tick.
                     animY = targetY;
-                    animVel = -animVel * 0.22f; 
+                    animVel = -animVel * 0.22f;
                     bounceCount++;
+                    float cap = TOP + 20.0f;
+                    float peak = targetY + (animVel * animVel) / (2.0f * GRAVITY);
+                    if (peak > cap) {
+                        float v = sqrtf(2.0f * GRAVITY * (cap - targetY));
+                        animVel = v;
+                    }
                 } else {
                     animY = targetY;
+                    animVel = 0.0f;
                     animating = 0;
-                    ApplyDropCompleted(animCol);
-                    if (G.state == STATE_FINISHED && G.winner != 0)
-                        RememberWinLine(animRow, animCol, animPlayer);
+                    if (!animApplied && LandingRow(animCol) == animRow) {
+                        animApplied = 1;
+                        ApplyDropCompleted(animCol);
+                        if (G.state == STATE_FINISHED && G.winner != 0)
+                            RememberWinLine(animRow, animCol, animPlayer);
+                    }
                 }
+            } else {
+                animY = nextY;
             }
         }
 
@@ -536,6 +734,7 @@ void Timer(int value) {
         }
 
         if (G.state == STATE_PLAYING && !replayActive &&
+            !animating && !popAnimating &&
             !(G.mode == MODE_PVC && G.player == 2)) {
             TickTimer(STEP_MS);
         }
@@ -548,7 +747,9 @@ void Timer(int value) {
         if (gAIHasMove) {
             int col = gAILastMove;
             gAIHasMove = 0;
-            if (col >= 0 && CanDrop(col)) {
+            if (!animating && !popAnimating &&
+                G.mode == MODE_PVC && G.player == 2 &&
+                col >= 0 && CanDrop(col)) {
                 G.selectedCol = col;
                 StartDropAnim(col);
             }
@@ -602,7 +803,8 @@ void Keyboard(unsigned char key, int x, int y) {
 
     case ' ':
     case '\r':
-        if (G.state == STATE_FINISHED) {
+        if (!gameStarted) { StartGameFromSetup(); }
+        else if (G.state == STATE_FINISHED) {
             if (G.matchOver) { StartMatch(); SetStatusSafe("New match"); }
             else ContinueAction();
         } else {
@@ -610,27 +812,8 @@ void Keyboard(unsigned char key, int x, int y) {
         }
         break;
 
-    case 'm': case 'M':
-
-        G.mode = (G.mode == MODE_PVP) ? MODE_PVC : MODE_PVP;
-        gAIHasMove = 0;
-        AIInit(gAIStats.level ? gAIStats.level : AI_DEEP);
-        SetStatusSafe(G.mode == MODE_PVP ? "Mode: two players"
-                                         : "Mode: player vs computer");
-        break;
-
-    case '1': case '2': case '3': {
-        int lvl = key - '0';
-        AIInit(lvl);
-        gAIHasMove = 0;
-        char buf[48];
-        snprintf(buf, sizeof(buf), "AI level %d selected", lvl);
-        SetStatusSafe(buf);
-        break;
-    }
-
     case 'h': case 'H':
-
+        if (!gameStarted) break;
         hintActive = !hintActive;
         if (hintActive) {
             HintCompute(hintLabels);
@@ -641,7 +824,7 @@ void Keyboard(unsigned char key, int x, int y) {
         break;
 
     case 'v': case 'V':
-
+        if (!gameStarted) break;
         if (G.totalMoves > 0 || G.state != STATE_PLAYING) {
             SetStatusSafe("Variant can only change before the round starts.");
             break;
@@ -673,11 +856,13 @@ void Keyboard(unsigned char key, int x, int y) {
     case ']': ReplayStep(1); break;
 
     case 's': case 'S':
+        if (!gameStarted) break;
         if (SaveGame("connect4_save.txt")) SetStatusSafe("Game saved to connect4_save.txt");
         else SetStatusSafe("Save failed.");
         break;
 
     case 'l': case 'L':
+        if (!gameStarted) break;
         if (LoadGame("connect4_save.txt")) {
             SetStatusSafe("Game loaded from connect4_save.txt");
             for (int i = 0; i < 4; i++) winR[i] = winC[i] = -1;
@@ -692,6 +877,7 @@ void Keyboard(unsigned char key, int x, int y) {
         break;
 
     case 'r': case 'R':
+        if (!gameStarted) break;
         if (G.matchOver) { StartMatch(); SetStatusSafe("New match"); }
         else { ResetRound(); SetStatusSafe("Round restarted"); }
         animating = 0; popAnimating = 0; gAIHasMove = 0;
@@ -755,6 +941,15 @@ int PickColumn3D(int mx, int my) {
 void Mouse(int button, int mouseState, int x, int y) {
     if (button != GLUT_LEFT_BUTTON || mouseState != GLUT_DOWN) return;
 
+    if (!gameStarted) {
+        int item = SetupHitTest(x, y);
+        if (item != SETUP_NONE) {
+            ApplySetupSelection(item);
+            glutPostRedisplay();
+        }
+        return;
+    }
+
     if (G.state == STATE_FINISHED && !replayActive && !use3D) {
         float wx, wy;
         WindowToWorld(x, y, wx, wy);
@@ -790,6 +985,14 @@ void Mouse(int button, int mouseState, int x, int y) {
 }
 
 void MouseMove(int x, int y) {
+    if (!gameStarted) {
+        int item = SetupHitTest(x, y);
+        if (item != setupHover) {
+            setupHover = item;
+            glutPostRedisplay();
+        }
+        return;
+    }
     if (replayActive || paused) return;
 
     if (use3D) {

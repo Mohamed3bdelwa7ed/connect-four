@@ -58,7 +58,11 @@ MinGW or copy those files the same way.
 .\connect_four.exe
 ```
 
-The game starts directly in two-player mode; there is no main menu.
+On startup the game shows a **Game Setup** screen: choose Player vs
+Player or Player vs Computer, the AI difficulty (only shown for Player
+vs Computer), and the Standard or Pop Out variant, then press
+**START GAME** (or Space). There are no keyboard shortcuts for mode or
+difficulty any more; everything is chosen with the mouse on that screen.
 
 ## Running from the repository (no compiler needed)
 
@@ -102,8 +106,7 @@ levels and the solver hints.
 | Left / Right | Select column |
 | Space / Down | Drop disc |
 | Mouse | Hover over a column, click to drop |
-| M | Player vs Player / Player vs Computer |
-| 1 / 2 / 3 | AI difficulty (Random / Win-Block / Deep Search) |
+| Setup screen | Click mode / AI difficulty / variant, then START GAME |
 | H | Solver hint (WIN / LOSE / ? above columns) |
 | V | Select Standard / Pop Out variant (before the round starts) |
 | O | Pop out the bottom disc of the selected column (Pop Out variant) |
@@ -120,6 +123,10 @@ levels and the solver hints.
 
 ## Game rules implemented
 
+- Setup screen on startup: game mode, AI difficulty (CPU mode only) and
+  variant are chosen with the mouse, then START GAME applies them.
+- In-game sidebar shows only Mode, AI level (CPU mode), Time, Match and
+  Round. The best-score note appears on the final match results screen.
 - 6x7 board, red (player 1) and yellow (player 2), alternating turns.
 - Discs fall to the lowest free cell; full columns are rejected.
 - Wins: horizontal, vertical, both diagonals. Draw when the board fills.
@@ -140,7 +147,8 @@ levels and the solver hints.
 
 ## AI
 
-One AI system, three levels, selectable with 1/2/3:
+One AI system, three levels, chosen on the setup screen (the AI
+difficulty options only appear when Player vs Computer is selected):
 
 1. **Random** - a random valid column (never a full one).
 2. **Win/Block** - takes an immediate win, blocks the opponent's
@@ -152,7 +160,8 @@ One AI system, three levels, selectable with 1/2/3:
    The heuristic scores every group of four cells in all four
    directions. The search runs on a background thread so the interface
    keeps rendering; live statistics (depth, nodes, evaluation,
-   evaluation bar) are shown on screen.
+   evaluation bar) are shown in the sidebar, but only in Deep Search
+   mode.
 
 The solver hint (H) classifies every legal column as WIN, LOSE or
 unclear. Only results the search actually establishes get a win/lose

@@ -28,6 +28,10 @@ extern int popAnimating;
 extern int popCol;
 extern float popShift;       
 
+extern int gameStarted;      
+extern int setupMode;        
+extern int setupVariant;     
+
 void Display();
 void Timer(int value);
 void Keyboard(unsigned char key, int x, int y);
