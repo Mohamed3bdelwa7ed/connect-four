@@ -39,6 +39,22 @@ const float PANEL_X = 830.0f;
 const float START_BTN_L = 380.0f, START_BTN_B = 240.0f;
 const float START_BTN_R = 620.0f, START_BTN_T = 300.0f;
 
+// Compact "Back to Setup" button, top-right of the gameplay screen.
+const float BACK_BTN_L = 868.0f, BACK_BTN_B = 756.0f;
+const float BACK_BTN_R = 986.0f, BACK_BTN_T = 788.0f;
+static int backBtnHover = 0;
+
+static int BackBtnHitAt(float x, float y) {
+    return (x >= BACK_BTN_L && x <= BACK_BTN_R &&
+            y >= BACK_BTN_B && y <= BACK_BTN_T) ? 1 : 0;
+}
+
+static int BackBtnHitTest(int mx, int my) {
+    float x, y;
+    WindowToWorld(mx, my, x, y);
+    return BackBtnHitAt(x, y);
+}
+
 enum SetupItem { SETUP_NONE = -1, SETUP_PVP = 0, SETUP_PVC = 1,
                  SETUP_AI1 = 2, SETUP_AI2 = 3, SETUP_AI3 = 4,
                  SETUP_STD = 5, SETUP_POP = 6, SETUP_START = 7 };
@@ -163,6 +179,48 @@ void Button(float l, float b, float r, float t, const char* label) {
 }
 
 int winR[4] = {-1,-1,-1,-1}, winC[4] = {-1,-1,-1,-1};
+
+void DrawBackButton() {
+    if (!gameStarted) return;
+    if (backBtnHover) {
+        glColor3f(0.16f, 0.55f, 0.92f);
+        Rect(BACK_BTN_L, BACK_BTN_B, BACK_BTN_R, BACK_BTN_T);
+    } else {
+        glColor3f(0.12f, 0.40f, 0.72f);
+        Rect(BACK_BTN_L, BACK_BTN_B, BACK_BTN_R, BACK_BTN_T);
+    }
+    glColor3f(0.65f, 0.82f, 1.0f);
+    glLineWidth(1);
+    glBegin(GL_LINE_LOOP);
+    glVertex2f(BACK_BTN_L, BACK_BTN_B); glVertex2f(BACK_BTN_R, BACK_BTN_B);
+    glVertex2f(BACK_BTN_R, BACK_BTN_T); glVertex2f(BACK_BTN_L, BACK_BTN_T);
+    glEnd();
+    glColor3f(1, 1, 1);
+    CenterText((BACK_BTN_L + BACK_BTN_R) / 2, (BACK_BTN_B + BACK_BTN_T) / 2 - 5,
+               "BACK TO SETUP", GLUT_BITMAP_HELVETICA_12);
+}
+
+// Return to the setup screen. All temporary gameplay state is reset:
+// animations, replay, pause, hints, win-line blink data, pending AI
+// actions and the turn timer.
+void BackToSetup() {
+    gAIHasMove = 0;
+    AICancelSearch();
+    AIInit(gAIStats.level ? gAIStats.level : AI_DEEP);
+    animating = 0;
+    animApplied = 0;
+    popAnimating = 0;
+    popCol = -1;
+    popShift = 0.0f;
+    replayActive = 0;
+    paused = 0;
+    hintActive = 0;
+    pulse = 0.0f;
+    for (int i = 0; i < 4; i++) winR[i] = winC[i] = -1;
+    statusTimer = 0;
+    gameStarted = 0;
+    SetStatusSafe("Setup: choose mode, difficulty and variant");
+}
 
 void DrawHintLabels() {
 
@@ -572,6 +630,7 @@ void Draw3DOverlay() {
         DrawTurn();
         DrawInfoPanel();
         DrawHelp();
+        DrawBackButton();
     } else {
         DrawSetupScreen();
     }
@@ -602,6 +661,7 @@ void Display() {
             DrawInfoPanel();
             DrawHelp();
             if (G.state == STATE_FINISHED && !replayActive) DrawFinished();
+            DrawBackButton();
         } else {
             DrawSetupScreen();
         }
@@ -950,6 +1010,12 @@ void Mouse(int button, int mouseState, int x, int y) {
         return;
     }
 
+    if (BackBtnHitTest(x, y)) {
+        BackToSetup();
+        glutPostRedisplay();
+        return;
+    }
+
     if (G.state == STATE_FINISHED && !replayActive && !use3D) {
         float wx, wy;
         WindowToWorld(x, y, wx, wy);
@@ -993,6 +1059,13 @@ void MouseMove(int x, int y) {
         }
         return;
     }
+
+    int hover = BackBtnHitTest(x, y);
+    if (hover != backBtnHover) {
+        backBtnHover = hover;
+        glutPostRedisplay();
+    }
+
     if (replayActive || paused) return;
 
     if (use3D) {

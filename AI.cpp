@@ -375,22 +375,36 @@ int AICanAct() {
     return gAIPending;
 }
 
+// Cancel any in-flight search (used when leaving the game for the
+// setup screen). The background thread finishes on its own; its result
+// is marked aborted so a late arrival is ignored.
+void AICancelSearch() {
+    gSearchAbort.store(true);
+    gTimeUp.store(true);
+    std::lock_guard<std::mutex> lock(gResultMutex);
+    gAIResult.done = 0;
+    gAIResult.col = -1;
+    gAIPending = 0;
+    gAIStats.active = 0;
+}
+
 void AIUpdate() {
     if (!gAIPending) return;
     int col = -1;
+    int aborted = 0;
     bool done = false;
     {
         std::lock_guard<std::mutex> lock(gResultMutex);
         if (gAIResult.done) {
             col = gAIResult.col;
+            aborted = gAIResult.abort;
             gAIResult.done = 0; 
             done = true;
             gAIPending = 0;
             gAIStats.active = 0;
         }
     }
-    if (done && col >= 0 && CanDrop(col)) {
-
+    if (done && !aborted && col >= 0 && CanDrop(col)) {
         gAILastMove = col;
         gAIHasMove = 1;
     }

@@ -34,6 +34,7 @@ void AIInit(int level);
 void AIRequestMove();           
 void AIUpdate();                
 int  AICanAct();                
+void AICancelSearch();          
 
 enum HintLabel { HINT_NONE = 0, HINT_WIN = 1, HINT_LOSE = 2, HINT_UNCLEAR = 3 };
 void HintCompute(int labels[COLS]);

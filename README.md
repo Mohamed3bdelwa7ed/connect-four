@@ -119,6 +119,7 @@ levels and the solver hints.
 | R | Restart round (keeps the match score; starts a new match after the match ends) |
 | G | Switch 2D / 3D view |
 | A / D | Rotate the 3D camera |
+| Back to Setup (top-right button) | Return to the setup screen; START GAME begins a fresh match with the new settings |
 | ESC | Exit |
 
 ## Game rules implemented
