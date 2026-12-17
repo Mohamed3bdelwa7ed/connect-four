@@ -1,12 +1,12 @@
 # Build artifacts and temporary files
 *.o
 *.obj
-*.exe.old
+*.exe
+!connect_four.exe
 *.bak
 *.tmp
 connect4_save.txt
-test_logic.exe
 
-# NOTE: connect_four.exe and the runtime DLLs (libfreeglut.dll,
-# libgcc_s_seh-1.dll, libstdc++-6.dll, libwinpthread-1.dll) are
-# intentionally TRACKED so team members can run the game directly.
+# Test executable
+test_logic.exe
+.perch
